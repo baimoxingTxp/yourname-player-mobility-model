@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>玩家跨游戏流动性模型 — 可视化检测平台</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0e17;
+    --panel: #111827;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --push: #ef4444;
+    --pull: #3b82f6;
+    --moor: #f59e0b;
+    --accent: #06b6d4;
+    --green: #10b981;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    min-height: 100vh;
+  }
+  .header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 24px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .header h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), #8b5cf6);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .header .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+  .header .badge {
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  .badge span {
+    padding: 4px 12px; border-radius: 999px; font-size: 0.75rem;
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge .active { border-color: var(--accent); color: var(--accent); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+    gap: 20px;
+    padding: 20px 24px;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .panel-header h3 { font-size: 0.9rem; font-weight: 600; }
+  .panel-header .dot {
+    width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 8px;
+  }
+  .panel-body { padding: 16px 20px; }
+  .chart { width: 100%; height: 340px; }
+
+  /* PPM Force Panel */
+  .ppm-container { display: flex; gap: 20px; align-items: center; }
+  .ppm-sliders { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+  .slider-group label {
+    display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 4px;
+  }
+  .slider-group input[type=range] {
+    width: 100%; -webkit-appearance: none; height: 6px; border-radius: 3px; outline: none;
+  }
+  .slider-group input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; cursor: pointer;
+  }
+  .slider-push input { background: linear-gradient(90deg, #ef444433, var(--push)); }
+  .slider-push input::-webkit-slider-thumb { background: var(--push); }
+  .slider-pull input { background: linear-gradient(90deg, #3b82f633, var(--pull)); }
+  .slider-pull input::-webkit-slider-thumb { background: var(--pull); }
+  .slider-moor input { background: linear-gradient(90deg, #f59e0b33, var(--moor)); }
+  .slider-moor input::-webkit-slider-thumb { background: var(--moor); }
+  .ppm-result {
+    flex: 0 0 200px; text-align: center;
+    padding: 20px; border-radius: 12px; background: #0f172a; border: 1px solid var(--border);
+  }
+  .ppm-result .prob {
+    font-size: 2.8rem; font-weight: 800;
+    background: linear-gradient(135deg, var(--accent), #8b5cf6);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .ppm-result .label { color: var(--muted); font-size: 0.75rem; margin-top: 4px; }
+  .ppm-result .verdict { font-size: 0.8rem; margin-top: 8px; font-weight: 600; }
+
+  /* Simulator */
+  .sim-row {
+    display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px;
+  }
+  .sim-field { display: flex; flex-direction: column; gap: 4px; }
+  .sim-field label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .sim-field select, .sim-field input {
+    background: #0f172a; border: 1px solid var(--border); color: var(--text);
+    padding: 8px 12px; border-radius: 6px; font-size: 0.85rem; outline: none;
+  }
+  .sim-field select:focus, .sim-field input:focus { border-color: var(--accent); }
+  .sim-btn {
+    padding: 8px 20px; border-radius: 6px; font-size: 0.85rem; font-weight: 600;
+    cursor: pointer; border: none; transition: all .2s;
+  }
+  .sim-btn.run { background: var(--accent); color: #000; }
+  .sim-btn.run:hover { filter: brightness(1.2); }
+  .sim-btn.reset { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .sim-results { display: flex; gap: 12px; flex-wrap: wrap; }
+  .sim-card {
+    flex: 1; min-width: 100px; padding: 12px; border-radius: 8px;
+    background: #0f172a; border: 1px solid var(--border); text-align: center;
+  }
+  .sim-card .val { font-size: 1.4rem; font-weight: 700; }
+  .sim-card .lbl { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+
+  .full-width { grid-column: 1 / -1; }
+
+  /* Survival panel specific */
+  .profile-cards { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .profile-card {
+    flex: 1; min-width: 80px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); text-align: center; transition: all .2s;
+    background: #0f172a; font-size: 0.75rem;
+  }
+  .profile-card:hover { border-color: var(--accent); }
+  .profile-card.sel { border-color: var(--accent); background: #0f1a2e; box-shadow: 0 0 12px rgba(6,182,212,0.15); }
+  .profile-card .picon { font-size: 1.3rem; }
+  .profile-card .pname { font-weight: 600; margin-top: 2px; }
+  .profile-card .pdesc { color: var(--muted); font-size: 0.65rem; }
+  .seq-viz {
+    display: flex; gap: 3px; align-items: flex-end; height: 40px; margin: 8px 0;
+  }
+  .seq-bar {
+    flex: 1; border-radius: 2px 2px 0 0; min-width: 6px;
+    transition: height .3s;
+  }
+  .pred-metrics { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+  .pred-metric {
+    flex: 1; min-width: 70px; padding: 8px; border-radius: 6px;
+    background: #0f172a; border: 1px solid var(--border); text-align: center;
+  }
+  .pred-metric .pm-val { font-size: 1.2rem; font-weight: 700; }
+  .pred-metric .pm-lbl { font-size: 0.65rem; color: var(--muted); }
+  .model-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  .model-tab {
+    padding: 4px 10px; border-radius: 4px; font-size: 0.7rem; cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--muted); transition: all .2s;
+  }
+  .model-tab.sel { background: var(--accent); color: #000; border-color: var(--accent); }
+
+  @media (max-width: 500px) {
+    .grid { grid-template-columns: 1fr; }
+    .ppm-container { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>🎮 玩家跨游戏流动性模型 · 可视化检测平台</h1>
+    <div class="subtitle">基于 PPM 迁移理论 · 行为溢出效应 · 马尔可夫链 · 社交传染 · 生存分析</div>
+  </div>
+  <div class="badge">
+    <span class="active">PPM模型</span><span>桑基流动</span><span>生存曲线</span><span>社交网络</span><span>生命周期</span>
+  </div>
+</div>
+
+<div class="grid">
+
+  <!-- ====== 1. PPM 力场推演面板 ====== -->
+  <div class="panel">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:var(--accent)"></span>PPM 迁移力场推演</h3>
+      <span style="font-size:0.7rem;color:var(--muted)">Hou, Chern & Chen (2011)</span>
+    </div>
+    <div class="panel-body">
+      <div class="ppm-container">
+        <div class="ppm-sliders">
+          <div class="slider-group slider-push">
+            <label>🔴 推力 Push <span id="pushVal" style="color:var(--push)">35</span></label>
+            <input type="range" id="pushSlider" min="0" max="100" value="35" oninput="updatePPM()">
+            <div style="font-size:0.65rem;color:var(--muted)">不满 · 倦怠 · 内容枯竭 · 社区毒性</div>
+          </div>
+          <div class="slider-group slider-pull">
+            <label>🔵 拉力 Pull <span id="pullVal" style="color:var(--pull)">60</span></label>
+            <input type="range" id="pullSlider" min="0" max="100" value="60" oninput="updatePPM()">
+            <div style="font-size:0.65rem;color:var(--muted)">新游戏吸引力 · 口碑 · 广告触达 · 朋友已迁移</div>
+          </div>
+          <div class="slider-group slider-moor">
+            <label>🟡 系泊力 Mooring <span id="moorVal" style="color:var(--moor)">50</span></label>
+            <input type="range" id="moorSlider" min="0" max="100" value="50" oninput="updatePPM()">
+            <div style="font-size:0.65rem;color:var(--muted)">社交绑定 · 沉没成本 · 转换壁垒 · 习惯惯性</div>
+          </div>
+        </div>
+        <div class="ppm-result" id="ppmResult">
+          <div class="prob" id="migProb">42%</div>
+          <div class="label">迁移概率</div>
+          <div class="verdict" id="migVerdict" style="color:var(--moor)">⚠ 观望中</div>
+        </div>
+      </div>
+      <div id="ppmChart" class="chart" style="height:200px"></div>
+    </div>
+  </div>
+
+  <!-- ====== 2. 流动预测模拟器 ====== -->
+  <div class="panel">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:var(--green)"></span>流动概率模拟器</h3>
+      <span style="font-size:0.7rem;color:var(--muted)">基于五力综合模型</span>
+    </div>
+    <div class="panel-body">
+      <div class="sim-row">
+        <div class="sim-field">
+          <label>源游戏类型</label>
+          <select id="simGameType" onchange="runSim()">
+            <option value="competitive">竞技 (MOBA/FPS)</option>
+            <option value="collaborative">协作 (MMORPG)</option>
+            <option value="casual">休闲 (三消/超休闲)</option>
+            <option value="card">卡牌/RPG</option>
+          </select>
+        </div>
+        <div class="sim-field">
+          <label>玩家参与度</label>
+          <select id="simEngagement" onchange="runSim()">
+            <option value="high">高 (每日活跃)</option>
+            <option value="medium" selected>中 (每周3-5次)</option>
+            <option value="low">低 (每周<2次)</option>
+          </select>
+        </div>
+        <div class="sim-field">
+          <label>社交绑定程度</label>
+          <select id="simSocial" onchange="runSim()">
+            <option value="high">高 (公会核心)</option>
+            <option value="medium" selected>中 (有固定队友)</option>
+            <option value="low">低 (独狼玩家)</option>
+          </select>
+        </div>
+        <button class="sim-btn run" onclick="runSim()">▶ 模拟推演</button>
+        <button class="sim-btn reset" onclick="resetSim()">↺</button>
+      </div>
+      <div class="sim-results" id="simResults"></div>
+      <div id="simChart" class="chart" style="height:220px"></div>
+    </div>
+  </div>
+
+  <!-- ====== 3. 玩家流动桑基图 ====== -->
+  <div class="panel full-width">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:var(--accent)"></span>玩家跨游戏流动桑基图 (Sankey)</h3>
+      <div>
+        <select id="sankeyScenario" onchange="updateSankey()" style="background:#0f172a;border:1px solid var(--border);color:var(--text);padding:4px 10px;border-radius:4px;font-size:0.8rem;">
+          <option value="same_company">同公司游戏组合</option>
+          <option value="cross_company">跨公司竞争迁移</option>
+          <option value="lifecycle">生命周期阶段流动</option>
+        </select>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div id="sankeyChart" class="chart" style="height:420px"></div>
+    </div>
+  </div>
+
+  <!-- ====== 4. LSTM + 生存集成 联合预测面板 ====== -->
+  <div class="panel full-width">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:var(--push)"></span>LSTM + 生存集成 · 联合预测引擎</h3>
+      <span style="font-size:0.7rem;color:var(--muted)">Bonometti et al. (2019) Bifurcating Model + Bertens Survival Ensemble</span>
+    </div>
+    <div class="panel-body">
+      <!-- 玩家画像选择 -->
+      <div class="profile-cards" id="profileCards">
+        <div class="profile-card sel" data-profile="hardcore" onclick="selectProfile('hardcore',this)">
+          <div class="picon">⚔️</div><div class="pname">硬核日常</div><div class="pdesc">每天2h+公会活跃</div>
+        </div>
+        <div class="profile-card" data-profile="weekend" onclick="selectProfile('weekend',this)">
+          <div class="picon">📅</div><div class="pname">周末战士</div><div class="pdesc">周末集中，平时挂机</div>
+        </div>
+        <div class="profile-card" data-profile="fading" onclick="selectProfile('fading',this)">
+          <div class="picon">📉</div><div class="pname">衰减中</div><div class="pdesc">时长下降，间隔拉长</div>
+        </div>
+        <div class="profile-card" data-profile="newbie" onclick="selectProfile('newbie',this)">
+          <div class="picon">🌱</div><div class="pname">新玩家</div><div class="pdesc">注册7天，热情高</div>
+        </div>
+        <div class="profile-card" data-profile="whale" onclick="selectProfile('whale',this)">
+          <div class="picon">💎</div><div class="pname">大R付费</div><div class="pdesc">高付费，间歇活跃</div>
+        </div>
+      </div>
+      <!-- 14天行为序列可视化 -->
+      <div style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">📊 14天行为序列（每日活跃分钟）</div>
+      <div class="seq-viz" id="seqVis"></div>
+      <!-- 联合预测输出 -->
+      <div class="pred-metrics" id="predMetrics"></div>
+      <!-- 模型切换 -->
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div class="model-tabs">
+          <button class="model-tab sel" data-model="all" onclick="switchModel('all',this)">全部模型对比</button>
+          <button class="model-tab" data-model="lstm" onclick="switchModel('lstm',this)">LSTM 分叉模型</button>
+          <button class="model-tab" data-model="ensemble" onclick="switchModel('ensemble',this)">生存集成模型</button>
+        </div>
+        <span id="smapeDisplay" style="font-size:0.7rem;color:var(--muted);"></span>
+      </div>
+      <!-- 生存曲线图 -->
+      <div id="survivalChart" class="chart" style="height:300px"></div>
+      <!-- 特征贡献 -->
+      <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">🔍 特征贡献度 (Feature Importance)</div>
+      <div id="featureBars" style="display:flex;gap:4px;align-items:flex-end;height:48px;margin-top:4px;"></div>
+    </div>
+  </div>
+
+  <!-- ====== 5. 社交网络传染 ====== -->
+  <div class="panel">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:#8b5cf6"></span>社交网络 · 流失传染可视化</h3>
+      <button id="triggerContagion" onclick="triggerContagion()" class="sim-btn run" style="font-size:0.7rem;padding:4px 12px;">▶ 触发传染</button>
+    </div>
+    <div class="panel-body">
+      <div id="networkChart" class="chart" style="height:340px"></div>
+      <div id="contagionStats" style="font-size:0.75rem;color:var(--muted);text-align:center;margin-top:4px;">
+        点击按钮模拟"公会会长退出"事件 → 观察传染链
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 6. 马尔可夫状态转换 ====== -->
+  <div class="panel">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:var(--pull)"></span>隐马尔可夫 · 玩家状态转换</h3>
+      <span style="font-size:0.7rem;color:var(--muted)">CTMC 连续时间马尔可夫链</span>
+    </div>
+    <div class="panel-body">
+      <div id="markovChart" class="chart" style="height:340px"></div>
+    </div>
+  </div>
+
+  <!-- ====== 7. 游戏生命周期仪表盘 ====== -->
+  <div class="panel">
+    <div class="panel-header">
+      <h3><span class="dot" style="background:var(--green)"></span>游戏生命周期 · 流动速率仪表盘</h3>
+      <span style="font-size:0.7rem;color:var(--muted)">四阶段流动监控</span>
+    </div>
+    <div class="panel-body">
+      <div id="lifecycleChart" class="chart" style="height:340px"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ======================== 全局状态 ========================
+let churnNodes = [];
+let contagionActive = false;
+
+// ======================== 1. PPM 力场模型 ========================
+function updatePPM() {
+  const push = +document.getElementById('pushSlider').value;
+  const pull = +document.getElementById('pullSlider').value;
+  const moor = +document.getElementById('moorSlider').value;
+  document.getElementById('pushVal').textContent = push;
+  document.getElementById('pullVal').textContent = pull;
+  document.getElementById('moorVal').textContent = moor;
+
+  // 流动性概率公式
+  const alpha = 0.4, beta = 0.6;
+  const moorNorm = 1 - moor / 100;
+  const prob = Math.min(100, Math.max(0,
+    (pull / 100 * moorNorm * 0.7 + push / 100 * 0.3) * 100
+  ));
+  const p = Math.round(prob);
+  document.getElementById('migProb').textContent = p + '%';
+
+  let verdict, color;
+  if (p < 25) { verdict = '🔒 高度锁定'; color = 'var(--green)'; }
+  else if (p < 50) { verdict = '⚠ 观望中'; color = 'var(--moor)'; }
+  else if (p < 75) { verdict = '📊 倾向迁移'; color = 'var(--pull)'; }
+  else { verdict = '🚀 即将迁移'; color = 'var(--push)'; }
+  const v = document.getElementById('migVerdict');
+  v.textContent = verdict; v.style.color = color;
+
+  // 力场图
+  const chart = echarts.getInstanceByDom(document.getElementById('ppmChart')) ||
+                echarts.init(document.getElementById('ppmChart'));
+  chart.setOption({
+    tooltip: { trigger: 'axis' },
+    radar: {
+      center: ['50%', '55%'], radius: '65%',
+      axisName: { color: '#94a3b8', fontSize: 9 },
+      indicator: [
+        { name: '推力', max: 100 }, { name: '拉力', max: 100 }, { name: '系泊力', max: 100 },
+        { name: '流动倾向', max: 100 }, { name: '社交锁定', max: 100 }, { name: '沉没成本', max: 100 }
+      ],
+      shape: 'circle', splitNumber: 4,
+      axisLine: { lineStyle: { color: '#1e293b' } },
+      splitLine: { lineStyle: { color: '#1e293b' } },
+      splitArea: { areaStyle: { color: ['transparent'] } }
+    },
+    series: [{
+      type: 'radar',
+      data: [{
+        value: [push, pull, moor, p, moor, moor * 0.8],
+        name: '当前玩家',
+        areaStyle: { color: `rgba(6, 182, 212, ${0.15 + p/200})` },
+        lineStyle: { color: '#06b6d4', width: 2 },
+        itemStyle: { color: '#06b6d4' }
+      }],
+      symbol: 'circle', symbolSize: 6
+    }]
+  });
+}
+
+// ======================== 2. 流动模拟器 ========================
+function runSim() {
+  const gameType = document.getElementById('simGameType').value;
+  const engagement = document.getElementById('simEngagement').value;
+  const social = document.getElementById('simSocial').value;
+
+  const typeWeights = {
+    competitive: { alpha: 0.35, beta: 0.65, spillover: 0.7 },
+    collaborative: { alpha: 0.25, beta: 0.75, spillover: 1.0 },
+    casual: { alpha: 0.5, beta: 0.5, spillover: 0.3 },
+    card: { alpha: 0.4, beta: 0.6, spillover: 0.6 }
+  };
+  const engVals = { high: 0.85, medium: 0.5, low: 0.2 };
+  const socVals = { high: 0.8, medium: 0.45, low: 0.15 };
+
+  const tw = typeWeights[gameType];
+  const eng = engVals[engagement];
+  const soc = socVals[social];
+
+  const spilloverEffect = tw.spillover * eng;         // 正溢出
+  const socialLock = tw.beta * soc;                     // 负溢出 / 社交锁定
+  const baseProb = tw.alpha * (1 - socialLock) * eng;
+  const migrationProb = Math.round(Math.min(100, baseProb * 100 + spilloverEffect * 40));
+
+  const now = new Date();
+  const estDays = Math.round((1 - migrationProb / 100) * 60 + Math.random() * 15);
+  const estDate = new Date(now.getTime() + estDays * 86400000);
+
+  document.getElementById('simResults').innerHTML = `
+    <div class="sim-card">
+      <div class="val" style="color:var(--accent)">${migrationProb}%</div>
+      <div class="lbl">30天内迁移概率</div>
+    </div>
+    <div class="sim-card">
+      <div class="val" style="color:var(--moor)">${estDays}天</div>
+      <div class="lbl">预计留存天数</div>
+    </div>
+    <div class="sim-card">
+      <div class="val" style="color:${spilloverEffect > 0.5 ? 'var(--green)' : 'var(--muted)'}">${Math.round(spilloverEffect * 100)}%</div>
+      <div class="lbl">正溢出强度</div>
+    </div>
+    <div class="sim-card">
+      <div class="val" style="color:${socialLock > 0.4 ? 'var(--push)' : 'var(--green)'}">${Math.round(socialLock * 100)}%</div>
+      <div class="lbl">社交锁定系数</div>
+    </div>
+  `;
+
+  // 30天迁移概率趋势
+  const chart = echarts.getInstanceByDom(document.getElementById('simChart')) ||
+                echarts.init(document.getElementById('simChart'));
+  const days = Array.from({length: 30}, (_, i) => i + 1);
+  const trend = days.map(d => {
+    const t = d / 30;
+    const base = migrationProb / 100;
+    const val = base * Math.pow(t, 0.6) / (1 + socialLock * t);
+    return Math.round(Math.min(100, val * 100 * (1 + spilloverEffect * t)));
+  });
+  chart.setOption({
+    tooltip: { trigger: 'axis', formatter: p => `第 ${p[0].axisValue} 天<br/>累计迁移概率: ${p[0].value}%` },
+    grid: { left: 40, right: 20, top: 10, bottom: 24 },
+    xAxis: { type: 'category', data: days, name: '天数', nameTextStyle: { color: '#94a3b8', fontSize: 10 },
+      axisLabel: { color: '#64748b', fontSize: 9, interval: 4 } },
+    yAxis: { type: 'value', max: 100, axisLabel: { color: '#64748b', fontSize: 9, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: '#1e293b' } } },
+    series: [{
+      type: 'line', data: trend, smooth: true,
+      lineStyle: { color: '#06b6d4', width: 2 },
+      areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[
+        { offset: 0, color: 'rgba(6,182,212,0.3)' }, { offset: 1, color: 'rgba(6,182,212,0)' }
+      ])},
+      itemStyle: { color: '#06b6d4' }, symbol: 'none',
+      markLine: {
+        silent: true,
+        data: [{ yAxis: 50, lineStyle: { color: '#f59e0b', type: 'dashed' }, label: { formatter: '50%临界线', color: '#f59e0b', fontSize: 9 } }]
+      }
+    }]
+  });
+}
+
+function resetSim() {
+  document.getElementById('simGameType').value = 'competitive';
+  document.getElementById('simEngagement').value = 'medium';
+  document.getElementById('simSocial').value = 'medium';
+  runSim();
+}
+
+// ======================== 3. 桑基图 ========================
+function updateSankey() {
+  const scenario = document.getElementById('sankeyScenario').value;
+  const chart = echarts.getInstanceByDom(document.getElementById('sankeyChart')) ||
+                echarts.init(document.getElementById('sankeyChart'));
+
+  let data;
+  if (scenario === 'same_company') {
+    data = {
+      nodes: [
+        { name: 'MOBA·成熟期', itemStyle: { color: '#3b82f6' } }, { name: 'MMORPG·成长期', itemStyle: { color: '#8b5cf6' } },
+        { name: '卡牌·引入期', itemStyle: { color: '#06b6d4' } }, { name: '休闲·衰退期', itemStyle: { color: '#64748b' } },
+        { name: '高参与度玩家' }, { name: '社交锁定玩家' }, { name: '边缘玩家' }, { name: '流失' }
+      ],
+      links: [
+        { source: 'MOBA·成熟期', target: '高参与度玩家', value: 3200 }, { source: 'MOBA·成熟期', target: '社交锁定玩家', value: 4800 },
+        { source: 'MOBA·成熟期', target: '边缘玩家', value: 2000 },
+        { source: '高参与度玩家', target: 'MMORPG·成长期', value: 1800 }, { source: '高参与度玩家', target: '卡牌·引入期', value: 900 },
+        { source: '社交锁定玩家', target: 'MMORPG·成长期', value: 600 }, { source: '社交锁定玩家', target: '卡牌·引入期', value: 200 },
+        { source: '边缘玩家', target: '流失', value: 1500 }, { source: '边缘玩家', target: '休闲·衰退期', value: 300 },
+        { source: '社交锁定玩家', target: '流失', value: 400 }
+      ]
+    };
+  } else if (scenario === 'cross_company') {
+    data = {
+      nodes: [
+        { name: '本公司·旗舰MOBA', itemStyle: { color: '#3b82f6' } }, { name: '本公司·新游A', itemStyle: { color: '#06b6d4' } },
+        { name: '竞品·MOBA', itemStyle: { color: '#ef4444' } }, { name: '竞品·FPS', itemStyle: { color: '#f97316' } },
+        { name: '活跃核心' }, { name: '衰减中' }, { name: '已流失' }, { name: '新进入' }
+      ],
+      links: [
+        { source: '本公司·旗舰MOBA', target: '活跃核心', value: 5500 }, { source: '本公司·旗舰MOBA', target: '衰减中', value: 3500 },
+        { source: '活跃核心', target: '本公司·新游A', value: 1200 }, { source: '衰减中', target: '竞品·MOBA', value: 1500 },
+        { source: '衰减中', target: '竞品·FPS', value: 800 }, { source: '衰减中', target: '已流失', value: 1200 },
+        { source: '竞品·MOBA', target: '新进入', value: 200 }, { source: '新进入', target: '本公司·新游A', value: 150 }
+      ]
+    };
+  } else {
+    data = {
+      nodes: [
+        { name: '引入期·尝鲜者', itemStyle: { color: '#06b6d4' } }, { name: '成长期·裂变用户', itemStyle: { color: '#10b981' } },
+        { name: '成熟期·稳定用户', itemStyle: { color: '#3b82f6' } }, { name: '衰退期·留守用户', itemStyle: { color: '#f59e0b' } },
+        { name: '同公司新游戏' }, { name: '竞品' }, { name: '彻底流失' }
+      ],
+      links: [
+        { source: '引入期·尝鲜者', target: '成长期·裂变用户', value: 2000 },
+        { source: '成长期·裂变用户', target: '成熟期·稳定用户', value: 3500 },
+        { source: '成熟期·稳定用户', target: '衰退期·留守用户', value: 2800 },
+        { source: '衰退期·留守用户', target: '同公司新游戏', value: 800 },
+        { source: '衰退期·留守用户', target: '竞品', value: 1200 },
+        { source: '衰退期·留守用户', target: '彻底流失', value: 800 },
+        { source: '成熟期·稳定用户', target: '同公司新游戏', value: 600 },
+        { source: '成长期·裂变用户', target: '彻底流失', value: 300 }
+      ]
+    };
+  }
+
+  chart.setOption({
+    tooltip: { trigger: 'item', triggerOn: 'mousemove' },
+    series: [{
+      type: 'sankey', layout: 'none', emphasis: { focus: 'adjacency' },
+      nodeAlign: 'left', layoutIterations: 0,
+      data: data.nodes,
+      links: data.links.map(l => ({ ...l, lineStyle: { color: 'gradient', curveness: 0.5 } })),
+      label: { color: '#e2e8f0', fontSize: 10 }, lineStyle: { color: 'gradient', curveness: 0.5 }
+    }]
+  });
+}
+
+// ======================== 4. LSTM + 生存集成 联合预测引擎 ========================
+const PROFILES = {
+  hardcore: {
+    name: '硬核日常', seq: [180,165,190,172,155,200,188,175,160,195,185,170,178,192],
+    social: 14, purchase: 8, diversity: 5, levelProg: 0.8, interDeltaTrend: 0.02
+  },
+  weekend: {
+    name: '周末战士', seq: [30,25,20,35,28,180,210,15,22,18,25,200,190,30],
+    social: 6, purchase: 2, diversity: 3, levelProg: 0.35, interDeltaTrend: 0.05
+  },
+  fading: {
+    name: '衰减中', seq: [120,110,95,80,65,50,40,30,25,15,10,8,5,5],
+    social: 2, purchase: 0, diversity: 1, levelProg: 0.1, interDeltaTrend: 0.35
+  },
+  newbie: {
+    name: '新玩家', seq: [45,60,85,110,130,140,145,150,155,148,152,160,158,162],
+    social: 4, purchase: 1, diversity: 4, levelProg: 0.75, interDeltaTrend: -0.1
+  },
+  whale: {
+    name: '大R付费', seq: [90,15,0,120,0,0,150,45,0,0,180,60,0,95],
+    social: 3, purchase: 12, diversity: 2, levelProg: 0.25, interDeltaTrend: 0.15
+  }
+};
+
+let currentProfile = 'hardcore';
+let currentModel = 'all';
+
+// ---- 模拟 LSTM 分叉模型 (Bifurcating Model) ----
+function lstmPredict(profile) {
+  const p = PROFILES[profile];
+  const seq = p.seq;
+  const n = seq.length;
+
+  // 序列编码：模拟 LSTM 最后隐藏状态
+  const meanAct = seq.reduce((a,b)=>a+b,0) / n;
+  const trend = (seq[n-1] + seq[n-2]) / 2 - (seq[0] + seq[1]) / 2;
+  const volatility = Math.sqrt(seq.reduce((s,v)=>s+(v-meanAct)**2,0) / n);
+  const recentDrop = Math.max(0, (seq[Math.floor(n/2)] - seq[n-1]) / Math.max(1, seq[Math.floor(n/2)]));
+  const zeros = seq.filter(v=>v<10).length;
+
+  // LSTM 编码向量 (模拟)
+  const lstmHidden = {
+    h1: Math.tanh(meanAct / 120 - 0.5),         // 整体活跃水平
+    h2: Math.tanh(trend / 60),                    // 趋势方向
+    h3: Math.tanh(volatility / 40 - 0.6),         // 波动性 (间歇性参与)
+    h4: Math.tanh(recentDrop * 3 - 0.5),          // 近期衰减
+    h5: Math.tanh(p.interDeltaTrend * 5 - 0.4),   // 登录间隔拉长
+    h6: Math.tanh(p.diversity / 3 - 0.5),         // 行为多样性
+    h7: Math.tanh(p.social / 8 - 0.5),            // 社交互动
+    h8: Math.tanh(zeros / 5 - 0.3)                // 零活跃天数
+  };
+
+  // ---- 分类头 (Churn Probability) ----
+  const wc = [0.25, 0.30, 0.15, 0.35, 0.20, -0.10, -0.30, 0.28];
+  const bc = -0.15;
+  let logit = bc;
+  Object.values(lstmHidden).forEach((h,i) => logit += wc[i] * h);
+  const churnProb = 1 / (1 + Math.exp(-logit)); // sigmoid
+
+  // ---- 回归头 (Survival Time in days) ----
+  const wr = [-15, -22, -8, -18, -12, 10, 18, -14];
+  const br = 45;
+  let survDays = br;
+  Object.values(lstmHidden).forEach((h,i) => survDays += wr[i] * h);
+  survDays = Math.max(3, Math.min(90, survDays));
+
+  // ---- SMAPE 模拟 (基于序列波动) ----
+  const smape = 0.22 + volatility / 500 + zeros / 80;
+
+  return {
+    churnProb, survDays, smape, lstmHidden,
+    meanAct, trend, volatility, recentDrop, zeros
+  };
+}
+
+// ---- 模拟 生存集成模型 (Survival Ensemble) ----
+function ensemblePredict(profile, lstmResult) {
+  const p = PROFILES[profile];
+
+  // 模拟 5 棵条件推断生存树，每棵用不同特征分裂
+  const trees = [
+    { splitFeat: 'recentDrop', threshold: 0.3,  leftHR: 0.7, rightHR: 2.1, weight: 0.22 },
+    { splitFeat: 'social',     threshold: 6,    leftHR: 1.8, rightHR: 0.6, weight: 0.20 },
+    { splitFeat: 'meanAct',    threshold: 80,   leftHR: 1.6, rightHR: 0.55,weight: 0.18 },
+    { splitFeat: 'interDelta', threshold: 0.15, leftHR: 0.65,rightHR: 1.9, weight: 0.20 },
+    { splitFeat: 'diversity',  threshold: 2.5,  leftHR: 1.5, rightHR: 0.5, weight: 0.20 }
+  ];
+
+  // 每棵树给出条件生存曲线
+  const treeResults = trees.map(t => {
+    let featVal;
+    if (t.splitFeat === 'recentDrop') featVal = lstmResult.recentDrop;
+    else if (t.splitFeat === 'social') featVal = p.social;
+    else if (t.splitFeat === 'meanAct') featVal = lstmResult.meanAct;
+    else if (t.splitFeat === 'interDelta') featVal = p.interDeltaTrend;
+    else featVal = p.diversity;
+
+    const goesRight = featVal > t.threshold;
+    const hr = goesRight ? t.rightHR : t.leftHR;
+    // 基于风险比的生存函数 S(t) = S0(t)^HR，基准 S0(t) = exp(-t*λ)，λ=1/40
+    const survAtDay = (day) => Math.max(0, Math.exp(-day / 40 * hr));
+    const medianSurv = Math.round(Math.log(2) * 40 / hr);
+    return { ...t, goesRight, hr, survAtDay, medianSurv, featVal };
+  });
+
+  // 加权集成生存曲线
+  const ensembleSurv = (day) => {
+    let s = 0;
+    treeResults.forEach(t => s += t.weight * t.survAtDay(day));
+    return Math.max(0, Math.min(1, s));
+  };
+
+  // 集成中位生存时间
+  let medianEnsemble = 0;
+  for (let d = 1; d <= 90; d++) {
+    if (ensembleSurv(d) < 0.5) { medianEnsemble = d; break; }
+  }
+  if (medianEnsemble === 0) medianEnsemble = 90;
+
+  // IBS 估计 (越小越好)
+  const ibs = 0.018 + lstmResult.volatility / 3000 + lstmResult.zeros / 200;
+
+  return { trees: treeResults, ensembleSurv, medianSurv: medianEnsemble, ibs };
+}
+
+// ---- 基准: Cox 比例风险 ----
+function coxPredict(lstmResult, profile) {
+  const p = PROFILES[profile];
+  const hr = Math.exp(
+    0.02 * lstmResult.recentDrop * 100 +
+    -0.03 * p.social +
+    -0.008 * lstmResult.meanAct +
+    0.015 * p.interDeltaTrend * 100 +
+    -0.04 * p.diversity
+  );
+  const survAtDay = (day) => Math.max(0, Math.exp(-day / 45 * hr));
+  let medianCox = 0;
+  for (let d = 1; d <= 90; d++) {
+    if (survAtDay(d) < 0.5) { medianCox = d; break; }
+  }
+  return { hr, survAtDay, medianSurv: medianCox || 45, concordance: 0.68 + Math.random() * 0.05 };
+}
+
+// ---- 渲染全部 ----
+function renderSurvival() {
+  const lstm = lstmPredict(currentProfile);
+  const ens = ensemblePredict(currentProfile, lstm);
+  const cox = coxPredict(lstm, currentProfile);
+  const p = PROFILES[currentProfile];
+
+  // 序列可视化
+  const seqVis = document.getElementById('seqVis');
+  const maxSeq = Math.max(...p.seq);
+  seqVis.innerHTML = p.seq.map((v,i) => {
+    const h = Math.max(4, (v / maxSeq) * 36);
+    const color = v < 20 ? '#ef4444' : v < 60 ? '#f59e0b' : v < 120 ? '#3b82f6' : '#10b981';
+    return `<div class="seq-bar" style="height:${h}px;background:${color};" title="Day${i+1}: ${v}min"></div>`;
+  }).join('');
+
+  // 联合预测指标
+  const riskLabel = lstm.churnProb < 0.25 ? '🟢 低风险' : lstm.churnProb < 0.5 ? '🟡 中风险' : lstm.churnProb < 0.75 ? '🟠 高风险' : '🔴 极高风险';
+  document.getElementById('predMetrics').innerHTML = `
+    <div class="pred-metric">
+      <div class="pm-val" style="color:${lstm.churnProb<0.3?'var(--green)':lstm.churnProb<0.6?'var(--moor)':'var(--push)'}">${(lstm.churnProb*100).toFixed(1)}%</div>
+      <div class="pm-lbl">流失概率 (分类头)</div>
+    </div>
+    <div class="pred-metric">
+      <div class="pm-val" style="color:var(--accent)">${Math.round(lstm.survDays)} 天</div>
+      <div class="pm-lbl">预期存活 (回归头)</div>
+    </div>
+    <div class="pred-metric">
+      <div class="pm-val" style="color:var(--pull)">${riskLabel}</div>
+      <div class="pm-lbl">风险等级</div>
+    </div>
+    <div class="pred-metric">
+      <div class="pm-val" style="color:var(--muted)">SMAPE ${lstm.smape.toFixed(2)}</div>
+      <div class="pm-lbl">LSTM 预测误差</div>
+    </div>
+  `;
+
+  document.getElementById('smapeDisplay').textContent =
+    `LSTM SMAPE: ${lstm.smape.toFixed(3)} | Ensemble IBS: ${ens.ibs.toFixed(3)} | Cox C-index: ${cox.concordance.toFixed(3)}`;
+
+  // 特征贡献条
+  const features = [
+    { name: '近期衰减', val: lstm.recentDrop * 0.35, color: '#ef4444' },
+    { name: '社交互动', val: (1 - p.social / 14) * 0.25, color: '#f59e0b' },
+    { name: '活跃均值', val: (1 - Math.min(1, lstm.meanAct / 200)) * 0.20, color: '#3b82f6' },
+    { name: '间隔趋势', val: p.interDeltaTrend * 0.20, color: '#8b5cf6' },
+    { name: '行为多样性', val: (1 - p.diversity / 6) * 0.15, color: '#10b981' },
+  ];
+  document.getElementById('featureBars').innerHTML = features.map(f => {
+    const h = Math.max(4, f.val * 44);
+    return `<div style="flex:1;text-align:center;">
+      <div style="height:${h}px;background:${f.color};border-radius:2px 2px 0 0;transition:height .3s;" title="${f.name}: ${(f.val*100).toFixed(0)}%"></div>
+      <div style="font-size:0.55rem;color:var(--muted);margin-top:2px;">${f.name}</div>
+    </div>`;
+  }).join('');
+
+  // 生存曲线
+  const chart = echarts.getInstanceByDom(document.getElementById('survivalChart')) ||
+                echarts.init(document.getElementById('survivalChart'));
+  const days = Array.from({length: 60}, (_, i) => i + 1);
+
+  const series = [];
+  const legendData = [];
+
+  if (currentModel === 'all' || currentModel === 'lstm') {
+    // LSTM 分叉模型预测的生存曲线
+    const lstmCurve = days.map(d => {
+      const s = Math.max(0, Math.exp(-d / lstm.survDays * Math.log(2)));
+      return (s * 100).toFixed(1);
+    });
+    series.push({
+      type: 'line', data: lstmCurve, name: 'LSTM分叉模型', smooth: true,
+      lineStyle: { color: '#06b6d4', width: 2.5 }, symbol: 'none',
+      markLine: { silent: true, data: [{
+        yAxis: 50, lineStyle: { color: '#06b6d4', type: 'dashed', width: 1 },
+        label: { formatter: `中位 ${Math.round(lstm.survDays)}d`, color: '#06b6d4', fontSize: 9 }
+      }] }
+    });
+    legendData.push('LSTM分叉模型');
+  }
+
+  if (currentModel === 'all' || currentModel === 'ensemble') {
+    // 生存集成模型 + 置信带
+    const ensCurve = days.map(d => (ens.ensembleSurv(d) * 100).toFixed(1));
+    const ensUpper = days.map(d => Math.min(100, ens.ensembleSurv(d) * 100 + 8 + d * 0.1).toFixed(1));
+    const ensLower = days.map(d => Math.max(0, ens.ensembleSurv(d) * 100 - 8 - d * 0.1).toFixed(1));
+    series.push(
+      {
+        type: 'line', data: ensCurve, name: '生存集成模型', smooth: true,
+        lineStyle: { color: '#10b981', width: 2.5 }, symbol: 'none',
+        markLine: { silent: true, data: [{
+          yAxis: 50, lineStyle: { color: '#10b981', type: 'dashed', width: 1 },
+          label: { formatter: `中位 ${ens.medianSurv}d`, color: '#10b981', fontSize: 9 }
+        }] }
+      },
+      {
+        type: 'line', data: ensUpper, name: '集成·上界', smooth: true,
+        lineStyle: { color: '#10b981', width: 0, opacity: 0 }, symbol: 'none',
+        areaStyle: { color: 'rgba(16,185,129,0.1)' }, stack: 'confidence'
+      },
+      {
+        type: 'line', data: ensLower, name: '集成·下界', smooth: true,
+        lineStyle: { color: '#10b981', width: 0, opacity: 0 }, symbol: 'none',
+        areaStyle: { color: 'rgba(16,185,129,0.1)' }
+      }
+    );
+    legendData.push('生存集成模型');
+  }
+
+  // Cox 基准 (始终显示用于对比)
+  const coxCurve = days.map(d => (cox.survAtDay(d) * 100).toFixed(1));
+  series.push({
+    type: 'line', data: coxCurve, name: 'Cox回归 (基线)', smooth: true,
+    lineStyle: { color: '#64748b', width: 1.5, type: 'dashed' }, symbol: 'none',
+    markLine: { silent: true, data: [{
+      yAxis: 50, lineStyle: { color: '#64748b', type: 'dotted', width: 1 },
+      label: { formatter: `中位 ${cox.medianSurv}d`, color: '#64748b', fontSize: 9 }
+    }] }
+  });
+  legendData.push('Cox回归 (基线)');
+
+  chart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      formatter: params => {
+        let s = `第 ${params[0].axisValue} 天<br/>`;
+        params.forEach(p => {
+          if (p.seriesName.includes('界')) return;
+          s += `${p.marker} ${p.seriesName}: <b>${Number(p.value).toFixed(1)}%</b> 存活<br/>`;
+        });
+        return s;
+      }
+    },
+    grid: { left: 45, right: 20, top: 10, bottom: 28 },
+    xAxis: { type: 'category', data: days, name: '天数', nameTextStyle: { color: '#94a3b8', fontSize: 10 },
+      axisLabel: { color: '#64748b', fontSize: 9, interval: 9 } },
+    yAxis: { type: 'value', min: 0, max: 100, axisLabel: { color: '#64748b', fontSize: 9, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: '#1e293b' } } },
+    series: series,
+    legend: { bottom: 0, textStyle: { color: '#94a3b8', fontSize: 9 }, itemWidth: 12, itemHeight: 8, data: legendData }
+  });
+}
+
+function selectProfile(profile, el) {
+  currentProfile = profile;
+  document.querySelectorAll('#profileCards .profile-card').forEach(c => c.classList.remove('sel'));
+  el.classList.add('sel');
+  renderSurvival();
+}
+
+function switchModel(model, el) {
+  currentModel = model;
+  document.querySelectorAll('.model-tab').forEach(t => t.classList.remove('sel'));
+  el.classList.add('sel');
+  renderSurvival();
+}
+
+// 初始渲染
+renderSurvival();
+
+// ======================== 5. 社交网络传染 ========================
+(function initNetwork() {
+  const N = 30;
+  const nodes = [];
+  // 中心会长节点
+  nodes.push({ id: 0, name: '会长', symbolSize: 32, x: 300, y: 200, category: 0, churned: false });
+  // 核心成员 (1-8)
+  for (let i = 1; i <= 8; i++) {
+    nodes.push({ id: i, name: `核心${i}`, symbolSize: 20, category: 1, churned: false,
+      x: 300 + 160 * Math.cos((i-1)*Math.PI/4), y: 200 + 160 * Math.sin((i-1)*Math.PI/4) });
+  }
+  // 普通成员 (9-29)
+  for (let i = 9; i < N; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const r = 200 + Math.random() * 120;
+    nodes.push({ id: i, name: `成员${i}`, symbolSize: 12, category: 2, churned: false,
+      x: 300 + r * Math.cos(ang), y: 200 + r * Math.sin(ang) });
+  }
+
+  const links = [];
+  // 会长连接核心
+  for (let i = 1; i <= 8; i++) links.push({ source: 0, target: i, weight: 3 });
+  // 核心之间互相连接
+  for (let i = 1; i <= 8; i++)
+    for (let j = i+1; j <= 8; j++)
+      if (Math.random() < 0.4) links.push({ source: i, target: j, weight: 1 });
+  // 普通成员连向核心
+  for (let i = 9; i < N; i++) {
+    const target = 1 + Math.floor(Math.random() * 8);
+    links.push({ source: i, target: target, weight: 1 });
+  }
+
+  churnNodes = nodes;
+
+  const chart = echarts.init(document.getElementById('networkChart'));
+  function renderNet() {
+    chart.setOption({
+      tooltip: { formatter: p => p.dataType === 'node' ? `${p.name} ${p.data.churned ? '🔴 已流失' : '🟢 活跃'}` : '' },
+      series: [{
+        type: 'graph', layout: 'force', roam: true, draggable: false,
+        force: { repulsion: 800, edgeLength: [80, 200], gravity: 0.1 },
+        data: nodes.map(n => ({
+          ...n, symbolSize: n.symbolSize,
+          itemStyle: { color: n.churned ? '#ef4444' : n.category === 0 ? '#f59e0b' : n.category === 1 ? '#3b82f6' : '#64748b' },
+          label: { show: n.category <= 1, color: '#e2e8f0', fontSize: 9 }
+        })),
+        links: links.map(l => ({ source: l.source, target: l.target, lineStyle: { color: '#334155', width: l.weight * 0.6, curveness: 0.1 } })),
+        categories: [{ name: '会长' }, { name: '核心成员' }, { name: '普通成员' }]
+      }]
+    });
+  }
+  renderNet();
+
+  window.renderNetworkChart = renderNet;
+  window.networkChartInstance = chart;
+  window._networkNodes = nodes;
+  window._networkLinks = links;
+})();
+
+function triggerContagion() {
+  if (contagionActive) return;
+  contagionActive = true;
+  const nodes = window._networkNodes;
+  const links = window._networkLinks;
+  const stats = document.getElementById('contagionStats');
+
+  // Day 0: 会长流失
+  nodes[0].churned = true;
+  window.renderNetworkChart();
+  stats.innerHTML = '⏳ Day 0: <b style="color:#ef4444">会长退出</b> → 传染开始...';
+
+  let wave = 1;
+  const interval = setInterval(() => {
+    if (wave === 1) {
+      // 核心成员按概率流失
+      let count = 0;
+      for (let i = 1; i <= 8; i++) {
+        if (!nodes[i].churned && Math.random() < 0.55) { nodes[i].churned = true; count++; }
+      }
+      stats.innerHTML = `⏳ Day ${wave * 3}: ${count} 名核心成员跟随退出 → 传染扩散中...`;
+    } else if (wave === 2) {
+      let count = 0;
+      for (let i = 1; i <= 8; i++) {
+        if (!nodes[i].churned && Math.random() < 0.4) { nodes[i].churned = true; count++; }
+      }
+      for (let i = 9; i < nodes.length; i++) {
+        if (!nodes[i].churned) {
+          const connected = links.filter(l => l.source === i || l.target === i);
+          const churnedPeers = connected.filter(l => {
+            const other = l.source === i ? l.target : l.source;
+            return nodes[other].churned;
+          });
+          if (churnedPeers.length > 0 && Math.random() < 0.35 * churnedPeers.length) { nodes[i].churned = true; count++; }
+        }
+      }
+      stats.innerHTML = `⏳ Day ${wave * 3}: ${count} 名成员被传染 → 链式反应...`;
+    } else {
+      clearInterval(interval);
+      const total = nodes.filter(n => n.churned).length;
+      stats.innerHTML = `✅ 传染结束: <b style="color:#ef4444">${total}/${nodes.length}</b> 名玩家流失 (${Math.round(total/nodes.length*100)}%) — 会长是关键网络枢纽`;
+      contagionActive = false;
+    }
+    window.renderNetworkChart();
+    wave++;
+  }, 1500);
+}
+
+// ======================== 6. 马尔可夫状态转换 ========================
+(function initMarkov() {
+  const chart = echarts.init(document.getElementById('markovChart'));
+  const states = ['活跃', '倦怠', '边缘', '流失'];
+  const stateColors = ['#10b981', '#f59e0b', '#ef4444', '#64748b'];
+
+  // 转移矩阵可视化
+  const matrix = [
+    [0.70, 0.20, 0.07, 0.03],  // 活跃 → 活跃,倦怠,边缘,流失
+    [0.15, 0.55, 0.22, 0.08],  // 倦怠 →
+    [0.05, 0.15, 0.40, 0.40],  // 边缘 →
+    [0.02, 0.03, 0.05, 0.90],  // 流失 → (吸收态)
+  ];
+
+  const heatData = [];
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++)
+      heatData.push([j, i, matrix[i][j]]);
+
+  chart.setOption({
+    tooltip: { formatter: p => `${states[p.data[1]]} → ${states[p.data[0]]}: <b>${(p.data[2]*100).toFixed(0)}%</b>` },
+    grid: { left: 60, right: 40, top: 10, bottom: 40 },
+    xAxis: { type: 'category', data: states, position: 'top', axisLabel: { color: '#e2e8f0', fontSize: 11 }, axisLine: { lineStyle: { color: '#1e293b' } } },
+    yAxis: { type: 'category', data: states, axisLabel: { color: '#e2e8f0', fontSize: 11 }, axisLine: { lineStyle: { color: '#1e293b' } } },
+    visualMap: { min: 0, max: 0.9, calculable: true, orient: 'horizontal', left: 'center', bottom: 0,
+      inRange: { color: ['#0f172a', '#1e3a5f', '#065f46', '#854d0e', '#991b1b'] },
+      textStyle: { color: '#94a3b8', fontSize: 9 } },
+    series: [{
+      type: 'heatmap', data: heatData,
+      label: { show: true, formatter: p => (p.data[2]*100).toFixed(0)+'%', color: '#e2e8f0', fontSize: 11, fontWeight: 'bold' },
+      emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,0.5)' } }
+    }]
+  });
+})();
+
+// ======================== 7. 生命周期仪表盘 ========================
+(function initLifecycle() {
+  const chart = echarts.init(document.getElementById('lifecycleChart'));
+  const months = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+  const inflow  = [1200,1800,2200,2400,2000,1700,1500,1300,1100,900,800,700];
+  const outflow = [300,450,600,800,950,1100,1250,1350,1300,1200,1100,1000];
+  const net = inflow.map((v, i) => v - outflow[i]);
+  const active = [];
+  let sum = 10000;
+  for (let i = 0; i < 12; i++) { sum += net[i]; active.push(sum); }
+
+  chart.setOption({
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['流入', '流出', '净流动', '活跃总量'], bottom: 0, textStyle: { color: '#94a3b8', fontSize: 10 } },
+    grid: { left: 50, right: 50, top: 10, bottom: 40 },
+    xAxis: { type: 'category', data: months, axisLabel: { color: '#64748b', fontSize: 9 } },
+    yAxis: [
+      { type: 'value', name: '人数', axisLabel: { color: '#64748b', fontSize: 9 }, splitLine: { lineStyle: { color: '#1e293b' } } },
+      { type: 'value', name: '总量', axisLabel: { color: '#64748b', fontSize: 9 }, splitLine: { show: false } }
+    ],
+    series: [
+      { type: 'bar', data: inflow, name: '流入', itemStyle: { color: '#10b981', borderRadius: [4,4,0,0] } },
+      { type: 'bar', data: outflow, name: '流出', itemStyle: { color: '#ef4444', borderRadius: [4,4,0,0] } },
+      { type: 'line', data: net.map(v => v > 0 ? v : 0), name: '净流动', smooth: true, lineStyle: { color: '#06b6d4', width: 2 },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(6,182,212,0.3)'},{offset:1,color:'rgba(6,182,212,0)'}]) }, symbol: 'circle', symbolSize: 6 },
+      { type: 'line', data: active, name: '活跃总量', yAxisIndex: 1, smooth: true, lineStyle: { color: '#8b5cf6', width: 2, type: 'dashed' }, symbol: 'none' }
+    ]
+  });
+})();
+
+// ======================== 初始化 ========================
+updatePPM();
+runSim();
+updateSankey();
+
+// 窗口自适应
+window.addEventListener('resize', () => {
+  ['ppmChart','simChart','sankeyChart','survivalChart','networkChart','markovChart','lifecycleChart'].forEach(id => {
+    const dom = document.getElementById(id);
+    if (dom) { const inst = echarts.getInstanceByDom(dom); if (inst) inst.resize(); }
+  });
+});
+</script>
+</body>
+</html>
